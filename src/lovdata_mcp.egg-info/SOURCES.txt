@@ -8,6 +8,7 @@ src/lovdata_mcp/embeddings.py
 src/lovdata_mcp/index_store.py
 src/lovdata_mcp/ingest.py
 src/lovdata_mcp/parser.py
+src/lovdata_mcp/pgvector_store.py
 src/lovdata_mcp/search.py
 src/lovdata_mcp/server.py
 src/lovdata_mcp/state.py

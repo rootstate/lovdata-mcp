@@ -29,6 +29,31 @@ Environment variables (or `.env`) override defaults; see `lovdata_mcp/config.py`
 - `LOVDATA_EMBEDDING_QUERY_PREFIX` / `LOVDATA_EMBEDDING_PASSAGE_PREFIX`: prefixes for e5-style embeddings (`query:`, `passage:`).
 - `LOVDATA_CHUNK_TOKENS` / `LOVDATA_CHUNK_OVERLAP`: chunk sizing.
 - `LOVDATA_TOP_K`: default search depth.
+- `LOVDATA_BACKEND`: `faiss` (default) or `pgvector`.
+- `LOVDATA_DB_URL`: Postgres connection string when using pgvector (e.g., `postgresql://user:pass@localhost:5432/db`).
+- `LOVDATA_DB_TABLE`: target table name for pgvector (default `law_chunks`).
+
+See `.env.example` for a starter file you can copy to `.env` and edit.
+
+### Using Postgres + pgvector
+1. Create your database and enable the extension: `CREATE EXTENSION vector;`.
+2. Create the table and index (768 dims for `intfloat/multilingual-e5-base`):
+   ```sql
+   CREATE TABLE law_chunks (
+     id bigserial PRIMARY KEY,
+     law_id text,
+     title text,
+     date text,
+     chunk_id int,
+     path text,
+     text text,
+     embedding vector(768),
+     created_at timestamptz DEFAULT now()
+   );
+   CREATE INDEX law_chunks_embedding_hnsw ON law_chunks USING hnsw (embedding vector_cosine_ops);
+   CREATE INDEX law_chunks_law_id_idx ON law_chunks(law_id);
+   ```
+3. Set `LOVDATA_BACKEND=pgvector` and `LOVDATA_DB_URL=...`, then run `lovdata-ingest --force` to populate the table.
 
 ## Planned job for updates
 `lovdata_ingest` persists a `state.json` with the last ETag/Last-Modified. Running it again will skip download if nothing changed; when headers differ it re-downloads, re-extracts, and rebuilds the index. This can be scheduled (cron/Kubernetes job/etc.) to keep the corpus fresh.

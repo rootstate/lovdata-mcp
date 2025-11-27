@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     top_k: int = 5
     batch_size: int = 32
     request_timeout: float = 120.0
+    backend: str = "faiss"  # faiss or pgvector
+    db_url: str | None = None
+    db_table: str = "law_chunks"
 
     model_config = SettingsConfigDict(env_prefix="lovdata_", env_file=".env", case_sensitive=False)
 

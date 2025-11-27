@@ -8,6 +8,7 @@ orjson>=3.9
 sentence-transformers>=2.7
 faiss-cpu>=1.7
 tiktoken>=0.6
+psycopg[binary]>=3.1
 
 [dev]
 ruff>=0.4

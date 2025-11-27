@@ -32,7 +32,9 @@ class Embedder:
         self._load()
         return int(self._model.get_sentence_embedding_dimension())  # type: ignore[return-value]
 
-    def encode(self, texts: Iterable[str], kind: Literal["query", "passage"] = "passage") -> np.ndarray:
+    def encode(
+        self, texts: Iterable[str], kind: Literal["query", "passage"] = "passage"
+    ) -> np.ndarray:
         self._load()
         prefix = self.query_prefix if kind == "query" else self.passage_prefix
         prefixed = [f"{prefix}{t}" for t in texts]
