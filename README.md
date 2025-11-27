@@ -23,7 +23,7 @@ lovdata-mcp
 
 ## Configuration
 Environment variables (or `.env`) override defaults; see `lovdata_mcp/config.py` for all options:
-- `LOVDATA_SOURCE_URL`: dataset URL (defaults to the public dump).
+- `LOVDATA_SOURCE_URL`: dataset URL (defaults to the public dump). Accepts comma-separated URLs if you want to ingest multiple dumps (e.g., laws + forskrifter) into one table.
 - `LOVDATA_DATA_DIR`: base data directory (default `data/`).
 - `LOVDATA_MODEL_NAME`: embedding model (default `intfloat/multilingual-e5-base` for better Norwegian recall).
 - `LOVDATA_EMBEDDING_QUERY_PREFIX` / `LOVDATA_EMBEDDING_PASSAGE_PREFIX`: prefixes for e5-style embeddings (`query:`, `passage:`).
@@ -41,6 +41,7 @@ See `.env.example` for a starter file you can copy to `.env` and edit.
    ```sql
    CREATE TABLE law_chunks (
      id bigserial PRIMARY KEY,
+     source text NOT NULL,
      law_id text,
      title text,
      date text,
@@ -51,9 +52,10 @@ See `.env.example` for a starter file you can copy to `.env` and edit.
      created_at timestamptz DEFAULT now()
    );
    CREATE INDEX law_chunks_embedding_hnsw ON law_chunks USING hnsw (embedding vector_cosine_ops);
+   CREATE INDEX law_chunks_source_idx ON law_chunks(source);
    CREATE INDEX law_chunks_law_id_idx ON law_chunks(law_id);
    ```
-3. Set `LOVDATA_BACKEND=pgvector` and `LOVDATA_DB_URL=...`, then run `lovdata-ingest --force` to populate the table.
+3. Set `LOVDATA_BACKEND=pgvector` and `LOVDATA_DB_URL=...`, then run `lovdata-ingest --force` to populate the table. With multiple URLs (comma-separated) the ingester tags each row with `source` and upserts by `(source, law_id, chunk_id)` so you can load laws and forskrifter together.
 
 ## Planned job for updates
 `lovdata_ingest` persists a `state.json` with the last ETag/Last-Modified. Running it again will skip download if nothing changed; when headers differ it re-downloads, re-extracts, and rebuilds the index. This can be scheduled (cron/Kubernetes job/etc.) to keep the corpus fresh.

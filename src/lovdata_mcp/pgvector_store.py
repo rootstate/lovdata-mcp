@@ -43,6 +43,7 @@ class PgVectorStore:
         for emb, meta in zip(embeddings, metadatas):
             rows.append(
                 (
+                    meta.get("source"),
                     meta.get("law_id"),
                     meta.get("title"),
                     meta.get("date"),
@@ -58,8 +59,14 @@ class PgVectorStore:
             cur.executemany(
                 f"""
                 INSERT INTO {self.table}
-                (law_id, title, date, chunk_id, path, text, embedding)
-                VALUES (%s, %s, %s, %s, %s, %s, %s);
+                (source, law_id, title, date, chunk_id, path, text, embedding)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (source, law_id, chunk_id) DO UPDATE
+                SET title = EXCLUDED.title,
+                    date = EXCLUDED.date,
+                    path = EXCLUDED.path,
+                    text = EXCLUDED.text,
+                    embedding = EXCLUDED.embedding;
                 """,
                 rows,
             )
@@ -70,7 +77,7 @@ class PgVectorStore:
         with self.conn.cursor() as cur:
             cur.execute(
                 f"""
-                SELECT law_id, title, date, chunk_id, path, text,
+                SELECT source, law_id, title, date, chunk_id, path, text,
                        (embedding <=> %s) AS score
                   FROM {self.table}
               ORDER BY embedding <=> %s
@@ -81,9 +88,10 @@ class PgVectorStore:
             rows = cur.fetchall()
         results = []
         for row in rows:
-            law_id, title, date, chunk_id, path, text, score = row
+            source, law_id, title, date, chunk_id, path, text, score = row
             results.append(
                 {
+                    "source": source,
                     "law_id": law_id,
                     "title": title,
                     "date": date,
@@ -94,3 +102,8 @@ class PgVectorStore:
                 }
             )
         return results
+
+    def delete_source(self, source: str) -> None:
+        with self.conn.cursor() as cur:
+            cur.execute(f"DELETE FROM {self.table} WHERE source = %s;", (source,))
+        self.conn.commit()
