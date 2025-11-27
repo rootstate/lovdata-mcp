@@ -1,0 +1,3 @@
+[console_scripts]
+lovdata-ingest = lovdata_mcp.ingest:cli
+lovdata-mcp = lovdata_mcp.server:main

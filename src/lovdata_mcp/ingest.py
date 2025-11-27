@@ -1,0 +1,122 @@
+from __future__ import annotations
+
+import argparse
+import json
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterable
+
+from tqdm import tqdm
+
+from .chunking import chunk_text
+from .config import Settings, get_settings
+from .data_fetcher import download_tarball, extract_tarball
+from .embeddings import Embedder
+from .index_store import VectorIndex
+from .parser import LawDocument, iter_documents
+from .state import SourceState
+
+
+@dataclass
+class IngestStats:
+    downloaded: bool
+    extracted_files: int
+    chunks_indexed: int
+    indexed_at: str
+
+
+def _index_batches(
+    index: VectorIndex,
+    embedder: Embedder,
+    texts: Iterable[str],
+    metadatas: Iterable[dict],
+) -> int:
+    texts_list = list(texts)
+    if not texts_list:
+        return 0
+    embeddings = embedder.encode(texts_list)
+    index.add(embeddings, metadatas)
+    return len(texts_list)
+
+
+def ingest_corpus(settings: Settings | None = None, force_download: bool = False) -> IngestStats:
+    settings = settings or get_settings()
+    settings.build_paths()
+
+    state = SourceState.load(Path(settings.state_path))  # type: ignore[arg-type]
+    download_result = download_tarball(settings, state)
+
+    tar_path = download_result.get("path") or settings.raw_tar_path
+    downloaded = download_result["status"] == "downloaded"
+
+    if tar_path is None or not Path(tar_path).exists():
+        raise FileNotFoundError(f"Expected tarball at {tar_path}; run with --force to re-download.")
+
+    if not downloaded and not force_download and Path(settings.index_path).exists():
+        indexed_at = datetime.now(timezone.utc).isoformat()
+        state.indexed_at = indexed_at
+        state.save(Path(settings.state_path))  # type: ignore[arg-type]
+        return IngestStats(downloaded=False, extracted_files=0, chunks_indexed=0, indexed_at=indexed_at)
+
+    extracted_files = extract_tarball(Path(tar_path), Path(settings.extract_dir))
+
+    embedder = Embedder(
+        settings.model_name,
+        batch_size=settings.batch_size,
+        query_prefix=settings.embedding_query_prefix,
+        passage_prefix=settings.embedding_passage_prefix,
+    )
+    index = VectorIndex(Path(settings.index_path), Path(settings.metadata_path), dim=embedder.dimension)
+
+    chunk_count = 0
+    batch_texts: list[str] = []
+    batch_meta: list[dict] = []
+
+    for doc in tqdm(iter_documents(Path(settings.extract_dir)), desc="Indexing documents"):
+        for chunk_num, chunk in enumerate(
+            chunk_text(doc.text, chunk_tokens=settings.chunk_tokens, chunk_overlap=settings.chunk_overlap)
+        ):
+            metadata = {
+                "law_id": doc.law_id,
+                "title": doc.title,
+                "date": doc.date,
+                "chunk_id": chunk_num,
+                "path": doc.path,
+                "text": chunk,
+            }
+            chunk_with_title = f"{doc.title}\n{chunk}" if doc.title else chunk
+            batch_texts.append(chunk_with_title)
+            batch_meta.append(metadata)
+            if len(batch_texts) >= settings.batch_size:
+                chunk_count += _index_batches(index, embedder, batch_texts, batch_meta)
+                batch_texts.clear()
+                batch_meta.clear()
+
+    if batch_texts:
+        chunk_count += _index_batches(index, embedder, batch_texts, batch_meta)
+
+    index.save()
+
+    indexed_at = datetime.now(timezone.utc).isoformat()
+    state.indexed_at = indexed_at
+    state.save(Path(settings.state_path))  # type: ignore[arg-type]
+
+    return IngestStats(
+        downloaded=downloaded,
+        extracted_files=extracted_files,
+        chunks_indexed=chunk_count,
+        indexed_at=indexed_at,
+    )
+
+
+def cli() -> None:
+    parser = argparse.ArgumentParser(description="Ingest Lovdata dump into a vector index.")
+    parser.add_argument("--force", action="store_true", help="Force re-download even if ETag unchanged.")
+    args = parser.parse_args()
+    stats = ingest_corpus(force_download=args.force)
+    print(json.dumps(asdict(stats), indent=2))
+
+
+if __name__ == "__main__":
+    cli()
